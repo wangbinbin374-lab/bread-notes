@@ -855,7 +855,7 @@ async function makeStoryPoster(story, photoURL, offset=0, pageCount=1, page=0, s
   const [background,card,ink,accent,tint]=theme.colors;
   const motif=theme.motif;
   const composition=STORY_COMPOSITIONS[story.theme]||STORY_COMPOSITIONS.cream;
-  if(!story.a4&&story.layout==='auto') return drawComposedPoster(story,cover,photos,composition,theme,offset,pageCount,page,subject);
+  if(story.layout==='auto') return drawComposedPoster(story,cover,photos,composition,theme,offset,pageCount,page,subject);
   const paperInk=motif==='film'?'#f3ebd9':ink;
   const columnOptions = {grid:3,wide:2,journal:1};
   const titleFont = theme.titleFace?`58px "${theme.titleFace}", "Songti SC", serif`:theme.serif?'700 58px "Songti SC","SimSun",serif':'700 58px sans-serif';
@@ -897,15 +897,7 @@ async function makeStoryPoster(story, photoURL, offset=0, pageCount=1, page=0, s
     const pageHeight=fixedHeight+rows.reduce((sum,height)=>sum+height+gap,0);
     return {columns,width,photoHeight,notes,rows,pageHeight};
   }
-  let grid=measureGrid(columnOptions[story.layout]||(story.a4&&photos.length<=4?2:3));
-  if(story.a4){
-    const printableHeight=pageWidth*(297-12)/(210-12);
-    for(let columns=grid.columns+1;columns<=Math.min(6,photos.length)&&grid.pageHeight>printableHeight;columns++){
-      const candidate=measureGrid(columns);
-      if(candidate.pageHeight<grid.pageHeight)grid=candidate;
-    }
-  }
-  const {columns,width,photoHeight,notes,rows,pageHeight}=grid;
+  const {columns,width,photoHeight,notes,rows,pageHeight}=measureGrid(columnOptions[story.layout]||3);
   const scale = Math.min(1,4096/pageHeight);
   canvas.width = Math.ceil(pageWidth*scale);
   canvas.height = Math.ceil(pageHeight*scale);

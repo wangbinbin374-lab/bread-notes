@@ -1,5 +1,5 @@
 // 页面与脚本使用同一版本的缓存。修改应用资源时同步提升 CACHE 版本号。
-const CACHE='bread-notes-v16';
+const CACHE='bread-notes-v17';
 const ASSETS=['./','./index.html','./css/style.css','./js/calc.js','./js/app.js','./js/store.js','./js/library.js','./manifest.json','./icons/icon-192.png','./icons/icon-512.png'];
 ASSETS.push('./js/stories.js','./js/story-subject-worker.js','./assets/fonts/MaShanZheng-Regular.ttf','./assets/fonts/LongCang-Regular.ttf');
 self.addEventListener('install',e=>{
