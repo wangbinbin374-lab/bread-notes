@@ -685,7 +685,7 @@ async function drawComposedPoster(story,cover,photos,composition,theme,offset,pa
     }
     return pos-top;
   }
-  if(composition.hero==='full'){
+  if(composition.hero==='full'&&!(cover&&sections.length)){
     if(cover){
       const h=Math.min(660,Math.max(320,W*cover.naturalHeight/cover.naturalWidth));
       picture(cover,0,0,W,h,0);
@@ -701,8 +701,7 @@ async function drawComposedPoster(story,cover,photos,composition,theme,offset,pa
     const coverX=sidebarLeft?pad+sideW+gap:pad;
     const infoX=sidebarLeft?pad:pad+coverW+gap;
     const natural=coverW*cover.naturalHeight/cover.naturalWidth;
-    const plannedInfo=sections.reduce((sum,[,content])=>sum+84+lineHeight*wrap(content,sideW-36).length+gap,0);
-    const h=Math.max(300,Math.min(620,Math.max(natural,plannedInfo-gap)));
+    const h=Math.max(320,Math.min(520,natural));
     const infoH=info(infoX,y,sideW,sections,h+gap);
     picture(cover,coverX,y,coverW,h,composition.steps==='grid'?48:theme.radius);
     y+=Math.max(h,infoH)+gap;
@@ -876,16 +875,20 @@ async function makeStoryPoster(story, photoURL, offset=0, pageCount=1, page=0, s
     });
   }
   const title = wrap(story.title, pageWidth - pad * 2, titleFont);
-  const sections = [
-    ['食材与用量',story.ingredients],['调味',story.seasoning],['小贴士',story.tips]
-  ].filter(([,text])=>text).map(([heading,text])=>({heading,lines:wrap(text,pageWidth-pad*2-48,bodyFont)}));
-  const sectionHeight = section=>84+35*section.lines.length;
   const coverWidth = pageWidth-pad*2;
-  const coverHeight = cover ? (story.a4?Math.max(128,300-story.steps.length*9):(story.fit==='cover'?440:Math.min(740,coverWidth*cover.naturalHeight/cover.naturalWidth))) : 0;
-  const infoHeight = sections.reduce((sum,section)=>sum+sectionHeight(section),0);
+  const details = [['食材与用量',story.ingredients],['调味',story.seasoning]].filter(([,text])=>text);
+  const paired = Boolean(cover&&details.length);
+  const photoWidth = paired ? Math.round(coverWidth*.55) : coverWidth;
+  const detailWidth = paired ? coverWidth-photoWidth-gap : coverWidth;
+  const coverHeight = cover ? Math.min(paired?520:440,photoWidth*cover.naturalHeight/cover.naturalWidth) : 0;
+  const detailSections = details.map(([heading,text])=>({heading,lines:wrap(text,detailWidth-48,bodyFont)}));
+  const tips = story.tips ? {heading:'小贴士',lines:wrap(story.tips,coverWidth-48,bodyFont)} : null;
+  const sectionHeight = section=>84+35*section.lines.length;
+  const detailHeight = detailSections.reduce((sum,section)=>sum+sectionHeight(section),0);
   const headerHeight = 101 + 68 * title.length;
   const coverBlock = cover ? coverHeight+gap : 0;
-  const fixedHeight = coverBlock + headerHeight + infoHeight + pad;
+  const introHeight = paired ? Math.max(coverBlock,detailHeight) : coverBlock+detailHeight;
+  const fixedHeight = headerHeight+introHeight+(tips?sectionHeight(tips):0)+pad;
   function measureGrid(columns){
     const width=(coverWidth-gap*(columns-1))/columns;
     const photoHeight=width-16;
@@ -961,21 +964,23 @@ async function makeStoryPoster(story, photoURL, offset=0, pageCount=1, page=0, s
   const metadata=[story.date,story.servings,story.duration,pageCount>1?(page+1)+' / '+pageCount:''].filter(Boolean).join(' · ');
   write([metadata], pad, y, '22px sans-serif', motif==='film'?'#f3ebd9':accent, 28);
   y = headerHeight;
-  if(cover){
-    image(cover,pad,y,coverWidth,coverHeight);
-    if(!subject&&['luxury','editorial','japanese'].includes(motif)) outline(pad,y,coverWidth,coverHeight,theme.radius);
-  }
-  y += coverBlock;
-  function drawSection(section){
+  function drawSection(section,x,top,w){
     const height=sectionHeight(section);
-    box(tint,pad,y,pageWidth-pad*2,height-gap,theme.radius);
-    if(motif==='editorial'||motif==='japanese'||motif==='luxury') line(pad+10,y+8,pad+10,y+height-gap-8,accent,4);
-    if(motif==='scrapbook') box(accent,pad+18,y+9,156,35,7);
-    write([section.heading],pad+24,y+17,'700 24px sans-serif',motif==='scrapbook'?card:accent,32);
-    write(section.lines,pad+24,y+53,bodyFont,ink,35);
-    y+=height;
+    box(tint,x,top,w,height-gap,theme.radius);
+    if(motif==='editorial'||motif==='japanese'||motif==='luxury') line(x+10,top+8,x+10,top+height-gap-8,accent,4);
+    if(motif==='scrapbook') box(accent,x+18,top+9,156,35,7);
+    write([section.heading],x+24,top+17,'700 24px sans-serif',motif==='scrapbook'?card:accent,32);
+    write(section.lines,x+24,top+53,bodyFont,ink,35);
+    return height;
   }
-  for(const section of sections.filter(section=>section.heading!=='小贴士')) drawSection(section);
+  if(cover){
+    image(cover,pad,y,photoWidth,coverHeight);
+    if(!subject&&['luxury','editorial','japanese'].includes(motif)) outline(pad,y,photoWidth,coverHeight,theme.radius);
+  }
+  let detailY=y+(paired?0:coverBlock);
+  const detailX=paired?pad+photoWidth+gap:pad;
+  for(const section of detailSections) detailY+=drawSection(section,detailX,detailY,detailWidth);
+  y+=introHeight;
   rows.forEach((height, row) => {
     for (let col = 0; col < columns; col++) {
       const index = row * columns + col;
@@ -1001,6 +1006,6 @@ async function makeStoryPoster(story, photoURL, offset=0, pageCount=1, page=0, s
     }
     y += height + gap;
   });
-  for(const section of sections.filter(section=>section.heading==='小贴士')) drawSection(section);
+  if(tips) drawSection(tips,pad,y,coverWidth);
   return encodeStoryPoster(canvas,story.a4);
 }
