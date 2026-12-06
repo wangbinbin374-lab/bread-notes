@@ -729,19 +729,24 @@ async function drawComposedPoster(story,cover,photos,composition,theme,offset,pa
     text([number],x+(number.length===1?14:8),top+7,'700 30px sans-serif',dark?'#231e19':'#ffffff',38);
   }
   function fullRows(){
-    for(let i=0;i<photos.length;i++){
-      const photoW=mode==='timeline'?Math.round(inner*.45):Math.round(inner*.37);
-      const textW=inner-photoW-88;
-      const lines=wrap(story.steps[i].note,textW);
-      const rowH=Math.max(photoW,68+lines.length*lineHeight);
-      if(!editorial)rect(card,pad,y,inner,rowH+12,theme.radius);
-      const alternate=mode==='timeline'&&i%2===1;
-      const photoX=alternate?pad+6:pad+inner-photoW-6;
-      const numberX=alternate?pad+photoW+20:pad+14;
-      const textX=numberX+56;
-      stepNumber(i,numberX,y+14);
-      text(lines,textX,y+24,body,ink,lineHeight);
-      picture(photos[i],photoX,y+6,photoW,photoW,theme.radius);
+    const columns=story.a4&&photos.length>1?2:1;
+    const width=(inner-gap*(columns-1))/columns;
+    const photoW=Math.round(width*(mode==='timeline'?.42:.37));
+    for(let start=0;start<photos.length;start+=columns){
+      const row=photos.slice(start,start+columns);
+      const notes=row.map((_,column)=>wrap(story.steps[start+column].note,width-photoW-40));
+      const rowH=Math.max(photoW, ...notes.map(lines=>66+lines.length*lineHeight));
+      row.forEach((photo,column)=>{
+        const i=start+column;
+        const x=pad+column*(width+gap);
+        const alternate=mode==='timeline'&&i%2===1;
+        const photoX=alternate?x+6:x+width-photoW-6;
+        const textX=alternate?x+photoW+20:x+14;
+        if(!editorial)rect(card,x,y,width,rowH+12,theme.radius);
+        stepNumber(i,textX,y+10);
+        text(notes[column],textX,y+62,body,ink,lineHeight);
+        picture(photo,photoX,y+6,photoW,photoW,theme.radius);
+      });
       y+=rowH+12+gap;
     }
   }
@@ -790,7 +795,7 @@ async function drawComposedPoster(story,cover,photos,composition,theme,offset,pa
   if(mode==='list'||mode==='timeline')fullRows();
   else tileRows();
   if(story.tips) y+=info(pad,y,inner,[['小贴士',story.tips]]);
-  const total=Math.max(1,y+pad);
+  const total=Math.max(story.a4?storyA4Height(W):1,y+pad);
   const scale=Math.min(1,4096/total);
   canvas.width=Math.ceil(W*scale);canvas.height=Math.ceil(total*scale);
   ctx.scale(scale,scale);
@@ -809,14 +814,21 @@ async function drawComposedPoster(story,cover,photos,composition,theme,offset,pa
   return encodeStoryPoster(canvas,story.a4);
 }
 
+const STORY_A4={width:1654,height:2339,margin:24};
+
+function storyA4Height(width){
+  const {width:paperWidth,height,margin}=STORY_A4;
+  return Math.floor(width*(height-2*margin)/(paperWidth-2*margin));
+}
+
 function encodeStoryPoster(canvas,a4) {
   let output=canvas;
   if(a4){
     output=document.createElement('canvas');
-    // A4 竖向，约 200 dpi，四周至少留 6 毫米白边。
-    output.width=1654;
-    output.height=2339;
-    const margin=Math.ceil(output.width*6/210);
+    // A4 竖向，四周留约 3 毫米白边。
+    const {width:paperWidth,height:paperHeight,margin}=STORY_A4;
+    output.width=paperWidth;
+    output.height=paperHeight;
     const scale=Math.min((output.width-2*margin)/canvas.width,(output.height-2*margin)/canvas.height);
     const width=canvas.width*scale;
     const height=canvas.height*scale;
@@ -897,7 +909,8 @@ async function makeStoryPoster(story, photoURL, offset=0, pageCount=1, page=0, s
     for(let i=0;i<notes.length;i+=columns){
       rows.push(photoHeight+72+35*Math.max(...notes.slice(i,i+columns).map(lines=>lines.length)));
     }
-    const pageHeight=fixedHeight+rows.reduce((sum,height)=>sum+height+gap,0);
+    const pageHeight=Math.max(story.a4?storyA4Height(pageWidth):1,
+      fixedHeight+rows.reduce((sum,height)=>sum+height+gap,0));
     return {columns,width,photoHeight,notes,rows,pageHeight};
   }
   const {columns,width,photoHeight,notes,rows,pageHeight}=measureGrid(columnOptions[story.layout]||3);
