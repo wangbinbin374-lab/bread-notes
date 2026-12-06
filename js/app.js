@@ -44,8 +44,8 @@ const PRESETS=[['麦香棕','#c8873a'],['可可','#7b4b2a'],['抹茶','#5a8f4e']
 
 // ---------- router ----------
 const routes=[];const route=(re,fn)=>routes.push([re,fn]);
-const TABS=['recipes','bakes','discover','stats','me'];let lastPath='';
-const depth=p=>/^\/(recipe|bake-edit|recipe-edit|timer|scan)/.test(p)?(/edit|scan/.test(p)?2:1):0;
+const TABS=['recipes','bakes','stories','discover','stats','me'];let lastPath='';
+const depth=p=>p.startsWith('/stories/')?1:/^\/(recipe|bake-edit|recipe-edit|timer|scan)/.test(p)?(/edit|scan/.test(p)?2:1):0;
 const tabOf=p=>{const k=p.split('/')[1]||'';return k.startsWith('recipe')?'recipes':k.startsWith('bake')?'bakes':k};
 function render(){const h=location.hash.slice(1)||'/recipes';const path0=h.split('?')[0];
   let dir=1;if(lastPath){const d1=depth(lastPath),d2=depth(path0);dir=d2!==d1?(d2>d1?1:-1):(TABS.indexOf(tabOf(path0))>=TABS.indexOf(tabOf(lastPath))?1:-1)}
@@ -323,7 +323,8 @@ route(/^\/me$/,()=>{
   $('#ltest').onclick=async()=>{const c={base:$('#lb').value.trim(),model:$('#lm').value.trim(),key:$('#lk').value.trim()};if(!c.key)return toast('请先粘贴 API Key');const b=$('#ltest');b.disabled=true;$('#lres').textContent='测试中…';
     try{await llmTest(c);$('#lres').textContent='✅ 连接成功，可以使用 AI 识别'}catch(e){$('#lres').textContent='❌ '+e.message}finally{b.disabled=false}};
   $('#exp').onclick=exportData;$('#imp').onchange=e=>importData(e.target.files[0]);
-  $('#clr').onclick=async()=>{if(!confirm('确定清空所有配方、记录、照片？此操作不可恢复，建议先导出备份。'))return;await Photos.clear();Store.reset();location.reload()};
+  $('#clr').onclick=async()=>{if(!confirm('确定清空所有配方、记录、草稿和照片？此操作不可恢复。'))return;
+    try{await Store.restore({},new Map());location.reload()}catch(e){toast('清空失败：'+e.message)}};
 });
 const UNIT_LABEL={g:'g',kg:'kg',ml:'ml',L:'L',pc:'个'};
 function editPrice(p,done){const isNew=!p;p=p||{name:'',price:'',size:'',unit:'g'};const u0=p.unit||'g';
@@ -338,15 +339,24 @@ function editPrice(p,done){const isNew=!p;p=p||{name:'',price:'',size:'',unit:'g
   if(!isNew)$('#pdl').onclick=()=>{S.prices.splice(S.prices.indexOf(p),1);save();closeModal();done()};
 }
 const b2d=b=>new Promise(r=>{const f=new FileReader();f.onload=()=>r(f.result);f.readAsDataURL(b)});
-async function exportData(){const ph=await Photos.all();const photos={};for(const [k,v] of Object.entries(ph))photos[k]=await b2d(v);
-  const blob=new Blob([JSON.stringify({app:'bread-notes',version:2,exportedAt:new Date().toISOString(),data:S,photos})],{type:'application/json'});
-  const a=document.createElement('a');a.href=URL.createObjectURL(blob);a.download=`面包手记备份-${today()}.json`;document.body.appendChild(a);a.click();a.remove();toast('已导出')}
+async function exportData(){try{
+  const snapshot=await Store.backupSnapshot(),photos={};
+  for(const [id,blob] of Object.entries(snapshot.photos)) photos[id]=await b2d(blob);
+  const data={...S,stories:snapshot.stories};
+  const blob=new Blob([JSON.stringify({app:'bread-notes',version:3,exportedAt:new Date().toISOString(),data,photos})],{type:'application/json'});
+  const a=document.createElement('a');a.href=URL.createObjectURL(blob);a.download=`面包手记备份-${today()}.json`;document.body.appendChild(a);a.click();a.remove();
+  setTimeout(()=>URL.revokeObjectURL(a.href),30000);toast('已导出')
+}catch(e){toast('导出失败：'+e.message)}}
 async function importData(file){if(!file)return;try{const j=JSON.parse(await file.text());if(!j||j.app!=='bread-notes'||!j.data||typeof j.data!=='object')throw new Error('不是面包手记的备份文件');
-  if(!confirm(`导入将覆盖当前数据（${j.data.recipes?.length||0} 个配方，${j.data.bakes?.length||0} 条记录），继续？`))return;
-  await Photos.clear();for(const [k,v] of Object.entries(j.photos||{})){if(typeof v!=='string'||!/^data:image\//.test(v)||!/^[\w-]+$/.test(k))continue;const blob=await (await fetch(v)).blob();await putWithId(k,blob)}
-  Store.replace(j.data);toast('导入成功');setTimeout(()=>location.reload(),600)}catch(e){alert('导入失败：'+e.message)}}
-async function putWithId(id,blob){const req=indexedDB.open('breadnotes',1);const d=await new Promise((res,rej)=>{req.onsuccess=()=>res(req.result);req.onerror=()=>rej(req.error)});
-  await new Promise((res,rej)=>{const t=d.transaction('photos','readwrite');t.objectStore('photos').put(blob,id);t.oncomplete=res;t.onerror=()=>rej(t.error)});d.close()}
+  const photos=new Map();
+  for(const [id,value] of Object.entries(j.photos||{})){
+    if(typeof value!=='string'||!/^data:image\//.test(value)||!/^[\w-]+$/.test(id))throw new Error('备份照片格式不正确');
+    const blob=await (await fetch(value)).blob();
+    if(!blob.size) throw new Error('备份包含空照片');
+    photos.set(id,blob);
+  }
+  if(!confirm('导入将替换当前数据并清空本机草稿，继续？'))return;
+  await Store.restore(j.data,photos);toast('导入成功');setTimeout(()=>location.reload(),600)}catch(e){alert('导入失败：'+e.message)}}
 
 // ---------- 小红书：App 深链优先，失败降级 ----------
 async function copyText(t){try{await navigator.clipboard.writeText(t);return true}catch(e){try{const a=document.createElement('textarea');a.value=t;a.setAttribute('readonly','');a.style.cssText='position:fixed;opacity:0;top:0';document.body.appendChild(a);a.select();a.setSelectionRange(0,t.length);const ok=document.execCommand('copy');a.remove();return ok}catch(_){return false}}}
@@ -505,6 +515,12 @@ route(/^\/scan-review$/,()=>{
     ensurePrices(ings);save();R0.saved++;toast('已保存 ✓');next()};
 });
 const EMO=n=>/吐司|布里欧/.test(n)?'🍞':/贝果/.test(n)?'🥯':/可颂|牛角/.test(n)?'🥐':/法棍|长棍/.test(n)?'🥖':/肉桂|卷/.test(n)?'🌀':/餐包|小面包/.test(n)?'🧁':/全麦|黑麦|欧包|乡村|恰巴塔/.test(n)?'🌾':'🍞';
+if(typeof registerStories==='function') registerStories({route,view,setHeader,toast,esc,today});
+else route(/^\/stories(?:\/.*)?$/,()=>{
+  setHeader('步骤记录',false);
+  view.innerHTML='<div class="empty"><p>步骤记录暂时无法加载。</p><button class="btn" id="retryStories">重新加载</button></div>';
+  $('#retryStories').onclick=()=>location.reload();
+});
 render();requestAnimationFrame(moveInd);
 if('serviceWorker' in navigator&&location.protocol!=='file:')navigator.serviceWorker.register('sw.js').catch(()=>{});
 window.BreadApp={shareCard,render};
