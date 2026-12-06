@@ -665,10 +665,10 @@ async function drawComposedPoster(story,cover,photos,composition,theme,offset,pa
   function info(x,top,w,items,minimumHeight=0){
     let pos=top;
     const prepared=items.map(([name,content])=>({name,lines:wrap(content,w-36)}));
-    const naturalHeight=prepared.reduce((sum,item)=>sum+84+lineHeight*item.lines.length+gap,0);
+    const naturalHeight=prepared.reduce((sum,item)=>sum+88+lineHeight*item.lines.length+gap,0);
     const extra=editorial?0:Math.max(0,minimumHeight-naturalHeight)/prepared.length;
     for(const {name,lines} of prepared){
-      const height=84+lineHeight*lines.length+extra;
+      const height=88+lineHeight*lines.length+extra;
       if(editorial){
         text([name],x,pos+10,'40px "Story Brush", serif',accent,48);
         rect(accent,x,pos+58,48,2);
@@ -701,7 +701,7 @@ async function drawComposedPoster(story,cover,photos,composition,theme,offset,pa
     const coverX=sidebarLeft?pad+sideW+gap:pad;
     const infoX=sidebarLeft?pad:pad+coverW+gap;
     const natural=coverW*cover.naturalHeight/cover.naturalWidth;
-    const h=Math.max(320,Math.min(520,natural));
+    const h=Math.max(320,Math.min(story.a4?420:520,natural));
     const infoH=info(infoX,y,sideW,sections,h+gap);
     picture(cover,coverX,y,coverW,h,composition.steps==='grid'?48:theme.radius);
     y+=Math.max(h,infoH)+gap;
@@ -751,11 +751,12 @@ async function drawComposedPoster(story,cover,photos,composition,theme,offset,pa
     }
   }
   function tileRows(){
-    const columns=mode==='notes'||mode==='overlay'?2:3;
+    const fourStepGrid=story.a4&&mode==='grid'&&photos.length===4;
+    const columns=mode==='notes'||mode==='overlay'||fourStepGrid?2:3;
     for(let start=0;start<photos.length;){
       const count=Math.min(columns,photos.length-start);
       const width=(inner-gap*(columns-1))/columns;
-      const isNotes=mode==='notes';
+      const isNotes=mode==='notes'||fourStepGrid;
       const isOverlay=mode==='overlay';
       const isMosaic=mode==='mosaic';
       const photoW=isNotes?Math.floor(width*.45):width-12;
@@ -763,7 +764,7 @@ async function drawComposedPoster(story,cover,photos,composition,theme,offset,pa
       const notes=photos.slice(start,start+count).map((_,i)=>wrap(story.steps[start+i].note,noteW));
       const lengths=notes.map(lines=>lines.length*lineHeight);
       const imageH=photoW;
-      const captionH=Math.max(...lengths)+64;
+      const captionH=Math.max(...lengths)+76;
       const h=isNotes?Math.max(imageH,...lengths.map(n=>n+60))+16:imageH+captionH;
       for(let column=0;column<count;column++){
         const i=start+column,x=pad+column*(width+gap),lines=notes[column];
@@ -811,29 +812,28 @@ async function drawComposedPoster(story,cover,photos,composition,theme,offset,pa
     ctx.fillRect(0,0,W,Math.min(total,W));
   }
   for(const draw of commands)draw();
-  return encodeStoryPoster(canvas,story.a4);
+  return encodeStoryPoster(canvas,story.a4,theme.colors[0]);
 }
 
-const STORY_A4={width:1654,height:2339,margin:24};
+const STORY_A4={width:1654,height:2339};
 
 function storyA4Height(width){
-  const {width:paperWidth,height,margin}=STORY_A4;
-  return Math.floor(width*(height-2*margin)/(paperWidth-2*margin));
+  const {width:paperWidth,height}=STORY_A4;
+  return Math.floor(width*height/paperWidth);
 }
 
-function encodeStoryPoster(canvas,a4) {
+function encodeStoryPoster(canvas,a4,background) {
   let output=canvas;
   if(a4){
     output=document.createElement('canvas');
-    // A4 竖向，四周留约 3 毫米白边。
-    const {width:paperWidth,height:paperHeight,margin}=STORY_A4;
+    const {width:paperWidth,height:paperHeight}=STORY_A4;
     output.width=paperWidth;
     output.height=paperHeight;
-    const scale=Math.min((output.width-2*margin)/canvas.width,(output.height-2*margin)/canvas.height);
+    const scale=Math.min(output.width/canvas.width,output.height/canvas.height);
     const width=canvas.width*scale;
     const height=canvas.height*scale;
     const ctx=output.getContext('2d');
-    ctx.fillStyle='#fff';
+    ctx.fillStyle=background;
     ctx.fillRect(0,0,output.width,output.height);
     ctx.drawImage(canvas,(output.width-width)/2,(output.height-height)/2,width,height);
     canvas.width=canvas.height=1;
@@ -897,7 +897,10 @@ async function makeStoryPoster(story, photoURL, offset=0, pageCount=1, page=0, s
   const tips = story.tips ? {heading:'小贴士',lines:wrap(story.tips,coverWidth-48,bodyFont)} : null;
   const sectionHeight = section=>84+35*section.lines.length;
   const detailHeight = detailSections.reduce((sum,section)=>sum+sectionHeight(section),0);
-  const headerHeight = 101 + 68 * title.length;
+  const metadata=[story.date,story.servings,story.duration,pageCount>1?(page+1)+' / '+pageCount:''].filter(Boolean).join(' · ');
+  const metadataFont='22px sans-serif';
+  const metadataLines=wrap(metadata,coverWidth,metadataFont);
+  const headerHeight = 73 + 68 * title.length + 28 * metadataLines.length;
   const coverBlock = cover ? coverHeight+gap : 0;
   const introHeight = paired ? Math.max(coverBlock,detailHeight) : coverBlock+detailHeight;
   const fixedHeight = headerHeight+introHeight+(tips?sectionHeight(tips):0)+pad;
@@ -974,8 +977,7 @@ async function makeStoryPoster(story, photoURL, offset=0, pageCount=1, page=0, s
   let y = 44;
   write(title, pad, y, titleFont, paperInk, 68);
   y += title.length * 68 + 8;
-  const metadata=[story.date,story.servings,story.duration,pageCount>1?(page+1)+' / '+pageCount:''].filter(Boolean).join(' · ');
-  write([metadata], pad, y, '22px sans-serif', motif==='film'?'#f3ebd9':accent, 28);
+  write(metadataLines, pad, y, metadataFont, motif==='film'?'#f3ebd9':accent, 28);
   y = headerHeight;
   function drawSection(section,x,top,w){
     const height=sectionHeight(section);
@@ -1020,5 +1022,5 @@ async function makeStoryPoster(story, photoURL, offset=0, pageCount=1, page=0, s
     y += height + gap;
   });
   if(tips) drawSection(tips,pad,y,coverWidth);
-  return encodeStoryPoster(canvas,story.a4);
+  return encodeStoryPoster(canvas,story.a4,theme.colors[0]);
 }
