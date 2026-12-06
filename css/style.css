@@ -290,3 +290,5 @@ pre.raw{white-space:pre-wrap;font-size:12px;max-height:240px;overflow:auto;backg
 
 @font-face{font-family:"Story Brush";src:url("../assets/fonts/MaShanZheng-Regular.ttf") format("truetype");font-display:swap}
 @font-face{font-family:"Story Hand";src:url("../assets/fonts/LongCang-Regular.ttf") format("truetype");font-display:swap}
+
+.story-form [data-photo] .story-thumb,.story-readable .story-photo-button img{width:100%;aspect-ratio:1;max-height:none;object-fit:cover}

@@ -26,7 +26,6 @@ for(const [key,composition] of Object.entries(STORY_COMPOSITIONS)){
 function registerStories({route, view, setHeader, toast, esc, today}) {
   const {Stories, compress, photoURL, encodePhoto, asPhoto, uid} = Store;
   const base = '#/stories';
-  const pageSize = 9;
   const fields = {title:'标题',date:'日期',ingredients:'食材与用量',seasoning:'调味',servings:'份量',duration:'耗时',tips:'小贴士'};
   const photoIds = record => [record.cover,...record.steps.map(step=>step.photo)].filter(Boolean);
   function screen(title, action, draw) {
@@ -270,9 +269,9 @@ function registerStories({route, view, setHeader, toast, esc, today}) {
         </fieldset>
         <div class="story-export-options">
           <label>版式<select data-layout>${Object.entries(STORY_LAYOUTS).map(([key,name])=>`<option value="${key}">${name}</option>`).join('')}</select></label>
-          <label>照片<select data-fit><option value="contain">显示整张</option><option value="cover">填满画面</option></select></label>
+          <label>照片<select data-fit><option value="cover">填满方框</option><option value="contain">显示整张</option></select></label>
         </div>
-        <div class="story-controls"><button type="button" class="btn ghost" data-subject hidden>抠出封面主体</button><button class="btn ghost" data-prev>上一页</button><button class="btn ghost" data-next>下一页</button></div>
+        <div class="story-controls"><button type="button" class="btn ghost" data-subject hidden>抠出封面主体</button></div>
         <div role="status" data-subject-status></div>
         <button class="btn" data-generate>生成长图</button>
         <p role="status" data-poster-status></p><div class="story-poster"></div>
@@ -315,7 +314,6 @@ function registerStories({route, view, setHeader, toast, esc, today}) {
       }catch{toast('删除失败，请重试')}
     };
 
-    const count=Math.ceil(record.steps.length/pageSize);
     const status=root.querySelector('[data-poster-status]');
     const download=root.querySelector('[data-download]'), album=root.querySelector('[data-album]');
     const albumDialog=root.querySelector('.story-album');
@@ -336,12 +334,11 @@ function registerStories({route, view, setHeader, toast, esc, today}) {
     choices.forEach(button=>button.onclick=()=>{
       selectTheme(button.dataset.themeChoice);
       try{localStorage.setItem('breadnotes.story-theme',selectedTheme)}catch{}
-      renderPoster(current);
+      renderPoster();
     });
     const poster=root.querySelector('.story-poster');
     const generate=root.querySelector('[data-generate]');
-    const prev=root.querySelector('[data-prev]'), next=root.querySelector('[data-next]');
-    let current=0, version=0, url='';
+    let version=0, url='';
     let subject=null, useSubject=false, subjectTask=null;
     const subjectButton=root.querySelector('[data-subject]');
     const subjectStatus=root.querySelector('[data-subject-status]');
@@ -353,7 +350,7 @@ function registerStories({route, view, setHeader, toast, esc, today}) {
       if(subject){
         useSubject=!useSubject;
         subjectButton.textContent=useSubject?'恢复原图':'使用抠图';
-        renderPoster(current);
+        renderPoster();
         return;
       }
       const task=new AbortController();
@@ -368,7 +365,7 @@ function registerStories({route, view, setHeader, toast, esc, today}) {
         if(!root.isConnected||task.signal.aborted)return;
         useSubject=true;
         subjectStatus.textContent='';
-        if(current===0)renderPoster(0);
+        renderPoster();
       }catch(error){
         subjectStatus.textContent=task.signal.aborted?'已取消抠图。':error.message||'抠图失败，已保留原图。';
       }finally{
@@ -376,13 +373,7 @@ function registerStories({route, view, setHeader, toast, esc, today}) {
         subjectButton.textContent=useSubject?'恢复原图':'抠出封面主体';
       }
     };
-    function controls(){
-      subjectButton.hidden=!record.cover||current!==0;
-      prev.hidden=next.hidden=count===1;
-      prev.disabled=current===0;
-      next.disabled=current===count-1;
-    }
-    controls();
+    subjectButton.hidden=!record.cover;
     const observer=new MutationObserver(()=>{
       if(root.isConnected) return;
       subjectTask?.abort();
@@ -390,24 +381,21 @@ function registerStories({route, view, setHeader, toast, esc, today}) {
       observer.disconnect();
     });
     observer.observe(view,{childList:true});
-    async function renderPoster(page){
-      current=page;
-      controls();
+    async function renderPoster(){
       const token=++version;
       if(url){URL.revokeObjectURL(url);url=''}
       poster.replaceChildren();
       download.hidden=album.hidden=true;
       generate.disabled=true;
-      status.textContent=`正在生成第 ${page+1} / ${count} 页…`;
+      status.textContent='正在生成 A4 图片…';
       try{
-        const offset=page*pageSize;
-        const blob=await makeStoryPoster({...record,fit:fit.value,layout:layout.value,theme:selectedTheme,cover:page===0?record.cover:'',ingredients:page===0?record.ingredients:'',seasoning:page===0?record.seasoning:'',tips:page===count-1?record.tips:'',steps:record.steps.slice(offset,offset+pageSize)},photoURL,offset,count,page,page===0&&useSubject?subject:null);
+        const blob=await makeStoryPoster({...record,a4:true,fit:fit.value,layout:layout.value,theme:selectedTheme},photoURL,0,1,0,useSubject?subject:null);
         if(!root.isConnected||token!==version) return;
-        const name=record.title.replace(/[\\/:*?"<>|]/g,'_')+(count>1?`-${page+1}`:'');
+        const name=record.title.replace(/[\\/:*?"<>|]/g,'_')+'-A4';
         const file=new File([blob],`${name}.png`,{type:'image/png'});
         url=URL.createObjectURL(file);
         const img=new Image();
-        img.src=url;img.alt=`${record.title}长图第 ${page+1} 页`;
+        img.src=url;img.alt=`${record.title} A4 步骤记录`;
         poster.append(img);
         download.href=url;download.download=file.name;download.hidden=false;
         album.hidden=false;
@@ -419,18 +407,16 @@ function registerStories({route, view, setHeader, toast, esc, today}) {
           albumImage.src=url;
           albumDialog.showModal();
         };
-        status.textContent=`第 ${page+1} / ${count} 页`;
+        status.textContent=`A4 单页 · 共 ${record.steps.length} 步`;
       }catch{
         if(token===version) status.textContent='生成失败。可以重试，或在编辑页检查缺失照片。';
       }finally{
         if(token===version){generate.disabled=false;generate.textContent='重新生成'}
       }
     }
-    generate.onclick=()=>renderPoster(current);
-    prev.onclick=()=>renderPoster(current-1);
-    next.onclick=()=>renderPoster(current+1);
-    for(const control of [layout,fit]) control.onchange=()=>renderPoster(current);
-    renderPoster(0);
+    generate.onclick=()=>renderPoster();
+    for(const control of [layout,fit]) control.onchange=()=>renderPoster();
+    renderPoster();
   }
 }
 
@@ -748,8 +734,7 @@ async function drawComposedPoster(story,cover,photos,composition,theme,offset,pa
       const photoW=mode==='timeline'?Math.round(inner*.45):Math.round(inner*.37);
       const textW=inner-photoW-88;
       const lines=wrap(story.steps[i].note,textW);
-      const photoH=Math.min(290,Math.max(156,photoW*photos[i].naturalHeight/photos[i].naturalWidth));
-      const rowH=Math.max(photoH,68+lines.length*lineHeight);
+      const rowH=Math.max(photoW,68+lines.length*lineHeight);
       if(!editorial)rect(card,pad,y,inner,rowH+12,theme.radius);
       const alternate=mode==='timeline'&&i%2===1;
       const photoX=alternate?pad+6:pad+inner-photoW-6;
@@ -757,16 +742,15 @@ async function drawComposedPoster(story,cover,photos,composition,theme,offset,pa
       const textX=numberX+56;
       stepNumber(i,numberX,y+14);
       text(lines,textX,y+24,body,ink,lineHeight);
-      picture(photos[i],photoX,y+6,photoW,rowH,theme.radius);
+      picture(photos[i],photoX,y+6,photoW,photoW,theme.radius);
       y+=rowH+12+gap;
     }
   }
   function tileRows(){
-    const columns=mode==='notes'?2:3;
+    const columns=mode==='notes'||mode==='overlay'?2:3;
     for(let start=0;start<photos.length;){
-      const remaining=photos.length-start;
-      const count=columns===3&&remaining===4?2:Math.min(columns,remaining);
-      const width=(inner-gap*(count-1))/count;
+      const count=Math.min(columns,photos.length-start);
+      const width=(inner-gap*(columns-1))/columns;
       const isNotes=mode==='notes';
       const isOverlay=mode==='overlay';
       const isMosaic=mode==='mosaic';
@@ -774,29 +758,21 @@ async function drawComposedPoster(story,cover,photos,composition,theme,offset,pa
       const noteW=isNotes?width-photoW-80:width-36;
       const notes=photos.slice(start,start+count).map((_,i)=>wrap(story.steps[start+i].note,noteW));
       const lengths=notes.map(lines=>lines.length*lineHeight);
-      const ratios=photos.slice(start,start+count).map(photo=>photo.naturalHeight/photo.naturalWidth).sort((a,b)=>a-b);
-      const ratio=ratios[Math.floor(ratios.length/2)];
-      const imageH=isNotes?240:Math.min(540,Math.max(215,width*Math.min(isOverlay?1.18:1.1,ratio)));
-      const h=isNotes?Math.max(imageH,...lengths.map(n=>n+60))+16:imageH+Math.max(...lengths)+64;
+      const imageH=photoW;
+      const captionH=Math.max(...lengths)+64;
+      const h=isNotes?Math.max(imageH,...lengths.map(n=>n+60))+16:imageH+captionH;
       for(let column=0;column<count;column++){
         const i=start+column,x=pad+column*(width+gap),lines=notes[column];
         if(isOverlay){
-          picture(photos[i],x,y,width,h,12);
-          const captionH=62+lines.length*lineHeight;
-          const captionTop=y+h-captionH-45;
-          commands.push(()=>{
-            const fade=ctx.createLinearGradient(0,captionTop,0,captionTop+captionH+45);
-            fade.addColorStop(0,'rgba(0,0,0,0)');fade.addColorStop(.22,'rgba(0,0,0,.78)');fade.addColorStop(1,'rgba(0,0,0,.9)');
-            ctx.save();ctx.beginPath();ctx.roundRect(x,captionTop+captionH+45-h,width,h,12);ctx.clip();
-            ctx.fillStyle=fade;ctx.fillRect(x,captionTop,width,captionH+45);ctx.restore();
-          });
-          stepNumber(i,x+13,y+h-captionH+8);
-          text(lines,x+15,y+h-captionH+60,body,'#ffffff',lineHeight);
+          rect('#26211c',x,y,width,h,12);
+          picture(photos[i],x+6,y+6,photoW,photoW,10);
+          stepNumber(i,x+13,y+imageH+12);
+          text(lines,x+15,y+imageH+56,body,'#ffffff',lineHeight);
         }else if(isNotes){
           rect(card,x,y,width,h,theme.radius);
           stepNumber(i,x+13,y+12);
           text(lines,x+13,y+70,body,ink,lineHeight);
-          picture(photos[i],x+width-photoW-7,y+8,photoW,h-16,theme.radius);
+          picture(photos[i],x+width-photoW-7,y+8,photoW,photoW,theme.radius);
         }else{
           // The grid and film themes use captions below image-led tiles.
           rect(card,x,y,width,h,theme.radius);
@@ -831,12 +807,31 @@ async function drawComposedPoster(story,cover,photos,composition,theme,offset,pa
     ctx.fillRect(0,0,W,Math.min(total,W));
   }
   for(const draw of commands)draw();
-  return new Promise((resolve,reject)=>canvas.toBlob(blob=>{
+  return encodeStoryPoster(canvas,story.a4);
+}
+
+function encodeStoryPoster(canvas,a4) {
+  let output=canvas;
+  if(a4){
+    output=document.createElement('canvas');
+    // A4 竖向，约 200 dpi，四周至少留 6 毫米白边。
+    output.width=1654;
+    output.height=2339;
+    const margin=Math.ceil(output.width*6/210);
+    const scale=Math.min((output.width-2*margin)/canvas.width,(output.height-2*margin)/canvas.height);
+    const width=canvas.width*scale;
+    const height=canvas.height*scale;
+    const ctx=output.getContext('2d');
+    ctx.fillStyle='#fff';
+    ctx.fillRect(0,0,output.width,output.height);
+    ctx.drawImage(canvas,(output.width-width)/2,(output.height-height)/2,width,height);
     canvas.width=canvas.height=1;
+  }
+  return new Promise((resolve,reject)=>output.toBlob(blob=>{
+    output.width=output.height=1;
     if(blob)resolve(blob);else reject(new Error('长图编码失败'));
   },'image/png'));
 }
-
 async function makeStoryPoster(story, photoURL, offset=0, pageCount=1, page=0, subject=null) {
   async function load(id) {
     const url = await photoURL(id);
@@ -860,12 +855,9 @@ async function makeStoryPoster(story, photoURL, offset=0, pageCount=1, page=0, s
   const [background,card,ink,accent,tint]=theme.colors;
   const motif=theme.motif;
   const composition=STORY_COMPOSITIONS[story.theme]||STORY_COMPOSITIONS.cream;
-  if(story.layout==='auto') return drawComposedPoster(story,cover,photos,composition,theme,offset,pageCount,page,subject);
+  if(!story.a4&&story.layout==='auto') return drawComposedPoster(story,cover,photos,composition,theme,offset,pageCount,page,subject);
   const paperInk=motif==='film'?'#f3ebd9':ink;
   const columnOptions = {grid:3,wide:2,journal:1};
-  const columns = Math.min(photos.length,columnOptions[story.layout] || (photos.length<=4?2:3));
-  const width = (pageWidth - pad * 2 - gap * (columns - 1)) / columns;
-  const photoHeight = columns === 3 ? 226 : columns === 2 ? 300 : 400;
   const titleFont = theme.titleFace?`58px "${theme.titleFace}", "Songti SC", serif`:theme.serif?'700 58px "Songti SC","SimSun",serif':'700 58px sans-serif';
   const bodyFont = '26px sans-serif';
   function wrap(text, max, font) {
@@ -888,17 +880,32 @@ async function makeStoryPoster(story, photoURL, offset=0, pageCount=1, page=0, s
     ['食材与用量',story.ingredients],['调味',story.seasoning],['小贴士',story.tips]
   ].filter(([,text])=>text).map(([heading,text])=>({heading,lines:wrap(text,pageWidth-pad*2-48,bodyFont)}));
   const sectionHeight = section=>84+35*section.lines.length;
-  const notes = story.steps.map(step => wrap(step.note, width - 32, bodyFont));
-  const rows = [];
-  for (let i = 0; i < notes.length; i += columns) {
-    rows.push(photoHeight + 72 + 35 * Math.max(...notes.slice(i, i + columns).map(lines => lines.length)));
-  }
   const coverWidth = pageWidth-pad*2;
-  const coverHeight = cover ? (story.fit==='cover'?440:Math.min(740,coverWidth*cover.naturalHeight/cover.naturalWidth)) : 0;
+  const coverHeight = cover ? (story.a4?Math.max(128,300-story.steps.length*9):(story.fit==='cover'?440:Math.min(740,coverWidth*cover.naturalHeight/cover.naturalWidth))) : 0;
   const infoHeight = sections.reduce((sum,section)=>sum+sectionHeight(section),0);
   const headerHeight = 101 + 68 * title.length;
   const coverBlock = cover ? coverHeight+gap : 0;
-  const pageHeight = coverBlock + headerHeight + infoHeight + rows.reduce((sum, h) => sum + h + gap, 0) + pad;
+  const fixedHeight = coverBlock + headerHeight + infoHeight + pad;
+  function measureGrid(columns){
+    const width=(coverWidth-gap*(columns-1))/columns;
+    const photoHeight=width-16;
+    const notes=story.steps.map(step=>wrap(step.note,width-32,bodyFont));
+    const rows=[];
+    for(let i=0;i<notes.length;i+=columns){
+      rows.push(photoHeight+72+35*Math.max(...notes.slice(i,i+columns).map(lines=>lines.length)));
+    }
+    const pageHeight=fixedHeight+rows.reduce((sum,height)=>sum+height+gap,0);
+    return {columns,width,photoHeight,notes,rows,pageHeight};
+  }
+  let grid=measureGrid(columnOptions[story.layout]||(story.a4&&photos.length<=4?2:3));
+  if(story.a4){
+    const printableHeight=pageWidth*(297-12)/(210-12);
+    for(let columns=grid.columns+1;columns<=Math.min(6,photos.length)&&grid.pageHeight>printableHeight;columns++){
+      const candidate=measureGrid(columns);
+      if(candidate.pageHeight<grid.pageHeight)grid=candidate;
+    }
+  }
+  const {columns,width,photoHeight,notes,rows,pageHeight}=grid;
   const scale = Math.min(1,4096/pageHeight);
   canvas.width = Math.ceil(pageWidth*scale);
   canvas.height = Math.ceil(pageHeight*scale);
@@ -921,7 +928,7 @@ async function makeStoryPoster(story, photoURL, offset=0, pageCount=1, page=0, s
     ctx.beginPath();
     ctx.roundRect(x,y,w,h,Math.min(theme.radius,18));
     ctx.clip();
-    if(story.fit!=='cover'){
+    if(story.fit!=='cover'||(story.a4&&img===cover)){
       const factor=Math.min(w/img.naturalWidth,h/img.naturalHeight);
       const iw=img.naturalWidth*factor,ih=img.naturalHeight*factor;
       box(tint,x,y,w,h);
@@ -1003,9 +1010,5 @@ async function makeStoryPoster(story, photoURL, offset=0, pageCount=1, page=0, s
     y += height + gap;
   });
   for(const section of sections.filter(section=>section.heading==='小贴士')) drawSection(section);
-  return new Promise((resolve, reject) => canvas.toBlob(blob => {
-    canvas.width = canvas.height = 1;
-    if (blob) resolve(blob);
-    else reject(new Error('长图编码失败'));
-  }, 'image/png'));
+  return encodeStoryPoster(canvas,story.a4);
 }
